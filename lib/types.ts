@@ -227,9 +227,9 @@ export interface Return {
   callback: string | null;
   items: { productId: string; quantity: number }[];
   reason: string;
-  status: "pending" | "approved" | "rejected" | "processed";
+  status: ReturnStatus | BackOfficeReturnStatus;
   scheduledFireAt: string;
-  decision: "approved" | "rejected" | null;
+  decision: ReturnDecision | BackOfficeReturnDecision;
   refundAmount: number | null;
   notes: string | null;
   createdAt: string;
@@ -239,7 +239,7 @@ export interface Return {
     id: string;
     total: number;
     status: string;
-  };
+  } | null;
 }
 
 export interface RefundPreauthorization {
