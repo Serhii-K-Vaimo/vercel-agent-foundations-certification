@@ -1,5 +1,9 @@
+import { withWorkflow } from "workflow/next";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   serverExternalPackages: ["@vercel/oidc"],
   images: {
     remotePatterns: [
@@ -15,4 +19,4 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+export default withWorkflow(nextConfig);

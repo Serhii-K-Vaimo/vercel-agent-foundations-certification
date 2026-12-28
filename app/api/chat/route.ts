@@ -1,16 +1,23 @@
-/**
- * This is where the chat API route will live.
- *
- * During the workshop you'll wire this up to the agent in `lib/agent.ts`
- * using `createAgentUIStreamResponse` from the AI SDK. The chat panel in
- * `components/agent-chat.tsx` posts here once you swap its placeholder
- * `useState` for `useChat`.
- *
- * Workshop docs: https://ship-sf-agent-foundations-docs.vercel.app/docs/chat-agent
- */
+import { getRun, start } from "workflow/api";
+import { HookConflictError } from "workflow/errors";
+import { chatStreamResponse, parseMessages } from "@/lib/chat-run";
+import { chatFlow } from "@/lib/workflows/chat-flow";
 
-export const POST = async () =>
-  new Response(
-    "Not implemented yet — finish the chat-agent workshop step to enable this route.",
-    { status: 501 },
-  );
+export async function POST(req: Request) {
+  const messages = await parseMessages(req);
+  if (!messages) {
+    return Response.json({ error: "Invalid messages" }, { status: 400 });
+  }
+
+  let run;
+  try {
+    run = await start(chatFlow, [messages], {
+      hook: { token: `shop-chat:${messages[messages.length - 1].id}` },
+    });
+  } catch (err) {
+    // The same message was sent twice, so join the run that is already working on it.
+    if (!HookConflictError.is(err) || !err.conflictingRunId) throw err;
+    run = getRun(err.conflictingRunId);
+  }
+  return chatStreamResponse(run);
+}
