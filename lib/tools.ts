@@ -1,12 +1,16 @@
 import { tool } from "ai";
+import { getRun, start } from "workflow/api";
+import { HookConflictError } from "workflow/errors";
 import { z } from "zod";
 import {
   getCategories,
+  getOrder,
   getProductById,
   getProducts,
   getProductStock,
 } from "./api";
 import { callApi } from "./step-errors";
+import { returnFlow } from "./workflows/return-flow";
 
 async function searchProductsStep({
   query,
@@ -62,6 +66,41 @@ async function getProductDetailsStep({ productId }: { productId: string }) {
   };
 }
 
+async function returnOrderStep({
+  orderId,
+  reason,
+}: {
+  orderId: string;
+  reason: string;
+}) {
+  "use step";
+  const { data: order, error } = await callApi(() => getOrder(orderId));
+  if (error !== undefined) return { error };
+  if (order.status !== "fulfilled") {
+    return {
+      error: `Order ${orderId} is ${order.status} and can't be returned.`,
+    };
+  }
+
+  try {
+    await start(returnFlow, [order.id, reason], {
+      // Also covers this step running again right after a successful start.
+      hook: { token: `return:${order.id}`, minRetention: "5 minutes" },
+    });
+    return { orderId, status: "filed" as const };
+  } catch (err) {
+    if (!HookConflictError.is(err)) throw err;
+    const runId = err.conflictingRunId;
+    // A failed return keeps its token until the retention ends.
+    if (runId && (await getRun(runId).status) === "failed") {
+      return {
+        error: `The return for order ${orderId} failed. Please try again in a few minutes.`,
+      };
+    }
+    return { orderId, status: "already-filed" as const };
+  }
+}
+
 export const shoppingTools = {
   searchProducts: tool({
     description:
@@ -91,5 +130,19 @@ export const shoppingTools = {
       productId: z.string().min(1).describe("Product ID or slug"),
     }),
     execute: getProductDetailsStep,
+  }),
+  returnOrder: tool({
+    description:
+      "Start the return of a complete order. The refund is processed in the background after this tool answers.",
+    inputSchema: z.object({
+      orderId: z.string().trim().min(1).describe("Order ID from the shopper"),
+      reason: z
+        .string()
+        .trim()
+        .min(3)
+        .max(500)
+        .describe("Why the shopper returns the order, in their own words"),
+    }),
+    execute: returnOrderStep,
   }),
 };

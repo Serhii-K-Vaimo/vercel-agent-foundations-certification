@@ -6,6 +6,7 @@ import type { StickToBottomContext } from "use-stick-to-bottom";
 import { AgentLink } from "@/components/agent-link";
 import { AgentProductCard } from "@/components/agent-product-card";
 import { AgentProductList } from "@/components/agent-product-list";
+import { AgentReturnNotice } from "@/components/agent-return-notice";
 import { AgentToolStatus } from "@/components/agent-tool-status";
 import {
   Conversation,
@@ -74,6 +75,8 @@ function AgentMessagePart({ part, isActive }: AgentMessagePartProps) {
       return <AgentProductList part={part} />;
     case "tool-getProductDetails":
       return <AgentProductCard part={part} />;
+    case "tool-returnOrder":
+      return <AgentReturnNotice part={part} />;
     case "tool-getAllCategories":
       return <AgentToolStatus>{categoriesStatus(part)}</AgentToolStatus>;
     default:
