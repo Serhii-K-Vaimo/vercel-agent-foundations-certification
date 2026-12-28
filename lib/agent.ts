@@ -1,7 +1,7 @@
 import type { InferUITools, UIDataTypes, UIMessage } from "ai";
 import type { shoppingTools } from "./tools";
 
-export const AGENT_MODEL = "anthropic/claude-sonnet-5.6";
+export const AGENT_MODEL = "openai/gpt-5-mini";
 
 export type ShoppingAgentUIMessage = UIMessage<
   never,
