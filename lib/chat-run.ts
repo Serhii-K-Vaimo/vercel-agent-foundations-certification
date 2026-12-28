@@ -4,7 +4,7 @@ import {
   safeValidateUIMessages,
   type UIMessage,
 } from "ai";
-import type { Run } from "workflow/api";
+import { getRun, type Run } from "workflow/api";
 import { RUN_FAILED_MESSAGE } from "./chat-errors";
 
 export async function parseMessages(req: Request): Promise<UIMessage[] | null> {
@@ -31,4 +31,28 @@ export function chatStreamResponse(run: Run<unknown>, uiStartIndex = 0) {
     ),
     headers: { "x-workflow-run-id": run.runId },
   });
+}
+
+export async function resumeChatStream(
+  req: Request,
+  runId: string,
+  workflow: string,
+) {
+  const param = new URL(req.url).searchParams.get("startIndex") ?? "0";
+  const startIndex = Number(param);
+  if (!Number.isSafeInteger(startIndex) || startIndex < 0) {
+    return Response.json({ error: "Invalid startIndex" }, { status: 400 });
+  }
+
+  const run = getRun(runId);
+  // The run store throws on IDs with unsafe characters.
+  // A run of the other agent must look like a missing one.
+  if (
+    !/^\w+$/.test(runId) ||
+    !(await run.exists) ||
+    !(await run.workflowName).endsWith(`//${workflow}`)
+  ) {
+    return Response.json({ error: "Chat not found" }, { status: 404 });
+  }
+  return chatStreamResponse(run, startIndex);
 }

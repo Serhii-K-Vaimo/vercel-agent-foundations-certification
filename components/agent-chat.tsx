@@ -1,7 +1,5 @@
 "use client";
 
-import { useChat } from "@ai-sdk/react";
-import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
 import { isToolUIPart } from "ai";
 import { useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
@@ -30,6 +28,8 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Suggestion } from "@/components/ai-elements/suggestion";
 import { ChatError } from "@/components/chat-error";
+import { Button } from "@/components/ui/button";
+import { useDurableChat } from "@/hooks/use-durable-chat";
 import type { ShoppingAgentUIMessage } from "@/lib/agent";
 
 const SUGGESTIONS = [
@@ -37,11 +37,6 @@ const SUGGESTIONS = [
   "What categories do you have?",
   "I want to return an order",
 ];
-
-// The default transport rejects the reset-step parts of a workflow stream.
-const transport = new WorkflowChatTransport<ShoppingAgentUIMessage>({
-  api: "/api/chat",
-});
 
 // Streamdown opens links in a new tab behind a warning dialog.
 const markdownComponents = { a: AgentLink };
@@ -105,24 +100,31 @@ export function AgentChat() {
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<StickToBottomContext>(null);
-  const { messages, status, sendMessage, regenerate } =
-    useChat<ShoppingAgentUIMessage>({ transport });
+  const { messages, status, isBusy, send, retry, reset } =
+    useDurableChat<ShoppingAgentUIMessage>({
+      api: "/api/chat",
+      storageKey: "shop-chat",
+    });
 
-  const isBusy = status === "submitted" || status === "streaming";
   const isThinking =
     status === "submitted" ||
     (status === "streaming" && !showsProgress(messages.at(-1)?.parts.at(-1)));
 
-  const send = (text: string) => {
+  const handleSend = (text: string) => {
     if (isBusy || !text.trim()) return;
     setInput("");
-    void sendMessage({ text });
+    void send(text);
     void scrollRef.current?.scrollToBottom();
     inputRef.current?.focus();
   };
 
-  const retry = () => {
-    void regenerate();
+  const handleRetry = () => {
+    void retry();
+    inputRef.current?.focus();
+  };
+
+  const handleReset = () => {
+    reset();
     inputRef.current?.focus();
   };
 
@@ -137,7 +139,7 @@ export function AgentChat() {
                 Ask about products or returns.
               </p>
               {SUGGESTIONS.map((s) => (
-                <Suggestion key={s} suggestion={s} onClick={send} />
+                <Suggestion key={s} suggestion={s} onClick={handleSend} />
               ))}
             </ConversationEmptyState>
           )}
@@ -159,13 +161,13 @@ export function AgentChat() {
               Thinking…
             </p>
           )}
-          {status === "error" && <ChatError onRetry={retry} />}
+          {status === "error" && <ChatError onRetry={handleRetry} />}
         </ConversationContent>
         <ConversationScrollButton aria-label="Scroll to latest message" />
       </Conversation>
 
       <div className="border-t p-3">
-        <PromptInput onSubmit={({ text }) => send(text)}>
+        <PromptInput onSubmit={({ text }) => handleSend(text)}>
           <PromptInputBody>
             <PromptInputTextarea
               ref={inputRef}
@@ -176,7 +178,19 @@ export function AgentChat() {
             />
           </PromptInputBody>
           <PromptInputFooter>
-            <PromptInputTools />
+            <PromptInputTools>
+              {messages.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={handleReset}
+                >
+                  New chat
+                </Button>
+              )}
+            </PromptInputTools>
             <PromptInputSubmit
               aria-label="Send message"
               status={isBusy ? "submitted" : "ready"}
