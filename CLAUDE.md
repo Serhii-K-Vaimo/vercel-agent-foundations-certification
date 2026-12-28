@@ -9,6 +9,8 @@ Package manager is **pnpm >= 11** (see `package.json` and `pnpm-lock.yaml`).
 - `pnpm dev` — start the Next.js dev server on http://localhost:3000
 - `pnpm build` — production build
 - `pnpm start` — serve the production build
+- `pnpm typecheck` — run `tsc --noEmit`
+- `pnpm exec workflow web` — inspect local workflow runs
 
 There is no test framework wired up.
 
@@ -18,7 +20,7 @@ There is no test framework wired up.
 - **TypeScript** with `strict: true`, `@/*` path alias maps to the project root
 - **Tailwind CSS v4** (PostCSS plugin); theme tokens are CSS variables defined in `app/globals.css`
 - **shadcn/ui** (new-york style, neutral base) — components live in `components/ui/`, generator config in `components.json`. Use `cn()` from `lib/utils.ts` for class merging
-- **AI SDK 7** (`ai`, `@ai-sdk/react`, `@ai-sdk/workflow`), **Vercel Workflows** (`workflow`), and **Vercel Sandbox** (`@vercel/sandbox`) are pre-installed for the workshop chapters
+- **AI SDK 7** (`ai`, `@ai-sdk/react`, `@ai-sdk/workflow`), **Vercel Workflows** (`workflow`), and **Vercel Sandbox** (`@vercel/sandbox`) run the two agents
 - **lucide-react** for icons
 
 ## Environment
@@ -26,22 +28,38 @@ There is no test framework wired up.
 `.env.local` (gitignored) holds:
 
 - `BYPASS_SECRET` — required. Sent as the `x-vercel-protection-bypass` header on every API call. Must never be exposed to the client (no `NEXT_PUBLIC_` prefix).
+- `VERCEL_OIDC_TOKEN` — needed locally for AI Gateway and Sandbox. Set by `vercel env pull .env.local`, which overwrites the file. Expires after about 12 hours.
 - `API_BASE_URL` — optional. Defaults to `https://vercel-agentic-swag-store-api.vercel.app/api` in `lib/api.ts`.
 
 `.env.example` is the redacted template for new developers.
 
 ## Architecture
 
-The storefront brand is **Ship It Shop** (metadata, header, homepage copy). The store is backed by the live **Vercel Swag Store API** (no local product/cart database). The protection-bypass secret stays server-side: every API read happens in a Server Component or Server Action, every cart mutation goes through a Server Action, and the cart token cookie is `httpOnly`.
+The storefront brand is **Ship It Shop** (metadata, header, homepage copy). The store is backed by the live **Vercel Swag Store API** (no local product/cart database). The protection-bypass secret stays server-side: every API read happens in a Server Component, a Server Action or a workflow step, every cart mutation goes through a Server Action, and the cart token cookie is `httpOnly`.
 
 ### Data layer (`lib/`)
 
 - `lib/types.ts` — pure type module re-exporting the API schemas (`Product`, `CartWithProducts`, `CartItemWithProduct`, `Promotion`, `Category`, `StockInfo`, `StoreConfig`). Both server and client modules import from here. Also exports the `CATEGORY_SLUGS` const tuple used by the category filter.
-- `lib/api.ts` — typed `fetch` wrapper. Functions: `getProducts`, `getProductById`, `getProductStock`, `getCategories`, `getPromotion`, `getStoreConfig`, `cartCreate`, `cartGet`, `cartAdd`, `cartUpdate`, `cartRemove`. **Server-only** by convention (reads `process.env.BYPASS_SECRET`). Throws `ApiRequestError` on non-200/`success:false` responses.
+- `lib/api.ts` — typed `fetch` wrapper. Functions: `getProducts`, `getProductById`, `getProductStock`, `getCategories`, `getPromotion`, `getStoreConfig`, `cartCreate`, `cartGet`, `cartAdd`, `cartUpdate`, `cartRemove`, `getOrder`, `createReturn`, `preauthorizeRefund`, `notifyReturnInProcess` and the read-only `getBackOffice*` functions. **Server-only** by convention (reads `process.env.BYPASS_SECRET`). Throws `ApiRequestError` on non-200/`success:false` responses.
 - `lib/cart-token.ts` — `getOrCreateCartToken()`/`getCartToken()`/`clearCartToken()` using `next/headers`. Stores the API-issued cart UUID in an `httpOnly` cookie `cart_token` with a 30-day max-age.
 - `lib/cart-actions.ts` — `'use server'` actions: `getCartAction`, `addToCartAction`, `updateCartItemAction`, `removeCartItemAction`, `getProductStockAction`. Each cart mutation calls the API and `revalidateTag('cart')`. The first add lazily creates the cart on the server.
 - `lib/format.ts` — `formatPrice(cents, currency)` using `Intl.NumberFormat`. **API prices are integers in cents**, so always pass them through this helper.
 - `components/cart-provider.tsx` — Client `CartProvider` that hydrates the cart on mount by calling `getCartAction()` (so the layout can stay synchronous and routes can be statically rendered). Mutations dispatch through Server Actions inside `startTransition`, with `useOptimistic` for snappy UI.
+
+### Agents
+
+Each chat message starts one durable workflow run (`"use workflow"`). Model calls and tools are steps.
+
+- **Shopping agent** — `lib/agent.ts` (instructions, `AGENT_MODEL`), `lib/tools.ts`, `lib/workflows/chat-flow.ts`, `/api/chat`. `returnOrder` starts `lib/workflows/return-flow.ts` in the background.
+- **Admin agent** — `lib/admin-agent.ts`, `lib/admin-tools.ts`, `lib/workflows/admin-chat-flow.ts`, `/api/admin/chat`. Read-only: never give it `returnOrder` or another tool that changes store data.
+- `lib/chat-run.ts` — shared by all chat routes: parse messages, start or join a run, stream, resume. Each resume route checks the workflow name, so one agent cannot read runs of the other.
+- `lib/chat-stream.ts` — the flows close the stream themselves, because a failed model call otherwise looks like an empty reply.
+- `lib/step-errors.ts` — `callApi` returns 4xx errors as data for the agent, except 401, 403, 408 and 429. All other errors are thrown, so the step retries.
+- `lib/sandbox.ts` — admin sandbox for `bash`, data files (`data/*.json`) and `memory.md`. No network. Never pass `process.env` or a secret to it.
+- `hooks/use-durable-chat.ts` and `lib/chat-storage.ts` — save messages and the run ID in `sessionStorage` and resume after a refresh.
+- `components/chat-panel.tsx` — shared chat UI. Each agent passes its own `renderPart` for tool results. Keep images blocked in reply text, because their URLs could leak data.
+- Every admin API route must call `isAdmin()` from `lib/admin-session.ts` first. `proxy.ts` protects only the `/admin` pages.
+- Add each new chat route to `vercel.json` with `supportsCancellation`.
 
 ### Caching strategy
 
@@ -62,7 +80,7 @@ Classic App Router (Cache Components / `'use cache'` are intentionally **not** u
 
 ### Layout
 
-`app/layout.tsx` is **synchronous** so it doesn't opt routes out of static rendering. It mounts `<Header />` (server) — which contains `<CartButton />` (client) — `<Footer />`, `<CartProvider>` (no initial cart prop; provider hydrates client-side), and `<CartSheet />`. `metadataBase`, `title.template`, and root `openGraph`/`twitter` defaults live here.
+`app/layout.tsx` is **synchronous** so it doesn't opt routes out of static rendering. It holds `metadataBase`, `title.template` and the root `openGraph`/`twitter` defaults. `app/(store)/layout.tsx` mounts `<CartProvider>` (hydrates client-side), `<Header />`, `<Footer />`, `<CartSheet />` and the shopping chat in `<AgentSidebar />`. The admin pages do not have these.
 
 ### Client / server split
 
@@ -70,6 +88,8 @@ Client components are kept minimal — only where state, effects, or browser API
 - `cart-provider.tsx`, `cart-button.tsx`, `cart-sheet.tsx` (cart state + UI)
 - `app/(store)/products/[param]/product-purchase.tsx` (stock polling, qty, add-to-cart)
 - `app/(store)/search/search-form.tsx` (input state + URL sync)
+- `chat-panel.tsx`, `agent-*.tsx`, `admin-agent-chat.tsx`, `admin-terminal.tsx`, `admin-tool-status.tsx` (chats and tool results)
+- `app/admin/login/login-form.tsx` (pending state, clears the saved admin chat)
 
 Everything else (`Header`, `Footer`, `ProductCard`, `ProductGrid`, `PromoBanner`, `CategoryShowcase`, `RelatedProducts`, every page) is a Server Component.
 

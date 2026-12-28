@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { useFormStatus } from "react-dom";
 import { loginAction } from "@/lib/admin-actions";
+import { ADMIN_CHAT_KEY, clearSavedChat } from "@/lib/chat-storage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +13,9 @@ interface LoginFormProps {
 }
 
 export function LoginForm({ hasError }: LoginFormProps) {
+  // Sign-out lands here. The next person in this tab must not see the old chat.
+  useEffect(() => clearSavedChat(ADMIN_CHAT_KEY), []);
+
   return (
     <form action={loginAction} className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
