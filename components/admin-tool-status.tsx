@@ -8,9 +8,11 @@ type ToolPart = Exclude<
   Extract<MessagePart, { type: `tool-${string}` }>,
   { type: "tool-bash" }
 >;
-type FinishedPart = Extract<ToolPart, { state: "output-available" }>;
+type MemoryPart = Extract<ToolPart, { type: "tool-saveMemory" }>;
+type DataPart = Exclude<ToolPart, MemoryPart>;
+type FinishedPart = Extract<DataPart, { state: "output-available" }>;
 
-const SUBJECTS: Record<ToolPart["type"], string> = {
+const SUBJECTS: Record<DataPart["type"], string> = {
   "tool-searchProducts": "products",
   "tool-getAllCategories": "categories",
   "tool-getSupportTickets": "support tickets",
@@ -58,7 +60,16 @@ function resultText(part: FinishedPart) {
   }
 }
 
+function memoryText(part: MemoryPart) {
+  if (part.state === "output-error") return "Couldn't save to memory.";
+  if (part.state !== "output-available") return "Saving to memory…";
+  return `Saved to memory: ${part.output.note}`;
+}
+
 export function AdminToolStatus({ part }: { part: ToolPart }) {
+  if (part.type === "tool-saveMemory") {
+    return <AgentToolStatus>{memoryText(part)}</AgentToolStatus>;
+  }
   const subject = SUBJECTS[part.type];
   if (part.state === "output-error") {
     return <AgentToolStatus>Couldn&apos;t load {subject}.</AgentToolStatus>;

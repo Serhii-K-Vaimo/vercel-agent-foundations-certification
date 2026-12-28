@@ -6,7 +6,7 @@ import {
   getBackOfficeStock,
   getBackOfficeSupportTickets,
 } from "./api";
-import { runBash, saveDataset } from "./sandbox";
+import { appendMemory, runBash, saveDataset } from "./sandbox";
 import { callApi } from "./step-errors";
 import { shoppingTools } from "./tools";
 
@@ -231,5 +231,18 @@ export const adminTools = {
       command: z.string().min(1).describe("The bash command to run"),
     }),
     execute: runBash,
+  }),
+  saveMemory: tool({
+    description:
+      "Save one short note for all later conversations with store employees.",
+    inputSchema: z.object({
+      note: z
+        .string()
+        .trim()
+        .min(3)
+        .max(300)
+        .describe("One fact or preference that is clear without this chat"),
+    }),
+    execute: appendMemory,
   }),
 };

@@ -6,15 +6,19 @@ import { adminTools } from "@/lib/admin-tools";
 import { AGENT_MODEL } from "@/lib/agent";
 import { RUN_FAILED_MESSAGE } from "@/lib/chat-errors";
 import { endChatStream } from "@/lib/chat-stream";
+import { readMemory } from "@/lib/sandbox";
 
 export async function adminChatFlow(messages: UIMessage[]) {
   "use workflow";
 
+  // The chat must also work when the sandbox does not.
+  const memory = await readMemory().catch(() => null);
   const agent = new WorkflowAgent({
     model: AGENT_MODEL,
     // The workflow clock is fixed on replay, so the date stays the same.
     instructions: adminInstructions({
       today: new Date().toUTCString().slice(0, 16),
+      memory,
     }),
     tools: adminTools,
     // Tools don't read the conversation, so don't store it with every step.

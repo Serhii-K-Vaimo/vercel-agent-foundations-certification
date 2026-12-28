@@ -35,6 +35,7 @@ function renderPart(part: AdminAgentUIMessage["parts"][number]) {
     case "tool-getReturnsHistory":
     case "tool-getInventoryStock":
     case "tool-getSalesAnalytics":
+    case "tool-saveMemory":
       return <AdminToolStatus part={part} />;
     case "tool-bash":
       return <AdminTerminal part={part} />;
