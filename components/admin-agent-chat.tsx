@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentProps } from "react";
+import { AdminTerminal } from "@/components/admin-terminal";
 import { AdminToolStatus } from "@/components/admin-tool-status";
 import { ChatPanel } from "@/components/chat-panel";
 import type { AdminAgentUIMessage } from "@/lib/admin-agent";
@@ -35,6 +36,8 @@ function renderPart(part: AdminAgentUIMessage["parts"][number]) {
     case "tool-getInventoryStock":
     case "tool-getSalesAnalytics":
       return <AdminToolStatus part={part} />;
+    case "tool-bash":
+      return <AdminTerminal part={part} />;
     default:
       return null;
   }
