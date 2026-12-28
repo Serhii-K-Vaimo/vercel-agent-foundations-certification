@@ -6,6 +6,9 @@ function isClientError(err: unknown): err is ApiRequestError {
     err instanceof ApiRequestError &&
     err.status >= 400 &&
     err.status < 500 &&
+    // 401 and 403 mean that our API secret is wrong, not the model's input.
+    err.status !== 401 &&
+    err.status !== 403 &&
     err.status !== 408 &&
     err.status !== 429
   );

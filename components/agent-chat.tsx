@@ -2,9 +2,13 @@
 
 import { useChat } from "@ai-sdk/react";
 import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
+import { isToolUIPart } from "ai";
 import { useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
 import { AgentLink } from "@/components/agent-link";
+import { AgentProductCard } from "@/components/agent-product-card";
+import { AgentProductList } from "@/components/agent-product-list";
+import { AgentToolStatus } from "@/components/agent-tool-status";
 import {
   Conversation,
   ConversationContent,
@@ -42,6 +46,61 @@ const transport = new WorkflowChatTransport<ShoppingAgentUIMessage>({
 // Streamdown opens links in a new tab behind a warning dialog.
 const markdownComponents = { a: AgentLink };
 
+type MessagePart = ShoppingAgentUIMessage["parts"][number];
+
+function isRunningTool(part: MessagePart) {
+  return (
+    isToolUIPart(part) &&
+    (part.state === "input-streaming" || part.state === "input-available")
+  );
+}
+
+interface AgentMessagePartProps {
+  part: MessagePart;
+  isActive: boolean;
+}
+
+function AgentMessagePart({ part, isActive }: AgentMessagePartProps) {
+  // A failed reply leaves its tools in a running state.
+  if (!isActive && isRunningTool(part)) return null;
+
+  switch (part.type) {
+    case "text":
+      return (
+        <MessageResponse
+          components={markdownComponents}
+          controls={false}
+          remend={{ linkMode: "text-only" }}
+        >
+          {part.text}
+        </MessageResponse>
+      );
+    case "tool-searchProducts":
+      return <AgentProductList part={part} />;
+    case "tool-getProductDetails":
+      return <AgentProductCard part={part} />;
+    case "tool-getAllCategories":
+      return <AgentToolStatus>{categoriesStatus(part)}</AgentToolStatus>;
+    default:
+      return null;
+  }
+}
+
+function categoriesStatus(
+  part: Extract<MessagePart, { type: "tool-getAllCategories" }>,
+) {
+  if (part.state === "output-error") return "Couldn't load categories.";
+  if (part.state !== "output-available") return "Looking up categories…";
+  if ("error" in part.output) return part.output.error;
+  return `Found ${part.output.categories.length} categories`;
+}
+
+// Text and running tools already show that the agent is working.
+function showsProgress(part: MessagePart | undefined) {
+  if (!part) return false;
+  return part.type === "text" ? part.text !== "" : isRunningTool(part);
+}
+
 export function AgentChat() {
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -50,9 +109,9 @@ export function AgentChat() {
     useChat<ShoppingAgentUIMessage>({ transport });
 
   const isBusy = status === "submitted" || status === "streaming";
-  const lastPart = messages.at(-1)?.parts.at(-1);
-  const isWriting =
-    status === "streaming" && lastPart?.type === "text" && !!lastPart.text;
+  const isThinking =
+    status === "submitted" ||
+    (status === "streaming" && !showsProgress(messages.at(-1)?.parts.at(-1)));
 
   const send = (text: string) => {
     if (isBusy || !text.trim()) return;
@@ -84,23 +143,18 @@ export function AgentChat() {
           )}
           {messages.map((message) => (
             <Message key={message.id} from={message.role}>
-              <MessageContent className="wrap-break-word">
-                {message.parts.map((part, i) =>
-                  part.type === "text" ? (
-                    <MessageResponse
-                      key={i}
-                      components={markdownComponents}
-                      controls={false}
-                      remend={{ linkMode: "text-only" }}
-                    >
-                      {part.text}
-                    </MessageResponse>
-                  ) : null,
-                )}
+              <MessageContent className="wrap-break-word group-[.is-assistant]:w-full">
+                {message.parts.map((part, i) => (
+                  <AgentMessagePart
+                    key={i}
+                    part={part}
+                    isActive={isBusy && message === messages.at(-1)}
+                  />
+                ))}
               </MessageContent>
             </Message>
           ))}
-          {isBusy && !isWriting && (
+          {isThinking && (
             <p aria-live="polite" className="text-sm text-muted-foreground">
               Thinking…
             </p>

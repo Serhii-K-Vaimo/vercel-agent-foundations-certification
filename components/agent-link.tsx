@@ -4,7 +4,11 @@ import Link from "next/link";
 import type { ComponentProps } from "react";
 import { useSidebar } from "@/components/ui/sidebar";
 
-export function AgentLink({ href, children }: ComponentProps<"a">) {
+export function AgentLink({
+  href,
+  className = "font-medium underline underline-offset-4",
+  children,
+}: ComponentProps<"a">) {
   const { setOpenMobile } = useSidebar();
 
   // On mobile the panel covers the page that the link opens.
@@ -12,7 +16,7 @@ export function AgentLink({ href, children }: ComponentProps<"a">) {
     <Link
       href={href ?? ""}
       onClick={() => setOpenMobile(false)}
-      className="font-medium underline underline-offset-4"
+      className={className}
     >
       {children}
     </Link>
