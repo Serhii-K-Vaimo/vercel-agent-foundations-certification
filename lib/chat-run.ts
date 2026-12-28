@@ -4,7 +4,8 @@ import {
   safeValidateUIMessages,
   type UIMessage,
 } from "ai";
-import { getRun, type Run } from "workflow/api";
+import { getRun, type Run, start } from "workflow/api";
+import { HookConflictError } from "workflow/errors";
 import { RUN_FAILED_MESSAGE } from "./chat-errors";
 
 export async function parseMessages(req: Request): Promise<UIMessage[] | null> {
@@ -19,6 +20,22 @@ export async function parseMessages(req: Request): Promise<UIMessage[] | null> {
   // The ID becomes the run's idempotency key, so it can't be empty.
   if (last?.role !== "user" || !last.id) return null;
   return messages;
+}
+
+export async function startChatRun(
+  flow: (messages: UIMessage[]) => Promise<void>,
+  messages: UIMessage[],
+  tokenPrefix: string,
+): Promise<Run<void>> {
+  try {
+    return await start(flow, [messages], {
+      hook: { token: `${tokenPrefix}:${messages[messages.length - 1].id}` },
+    });
+  } catch (err) {
+    // The same message was sent twice, so join the run that is already working on it.
+    if (!HookConflictError.is(err) || !err.conflictingRunId) throw err;
+    return getRun(err.conflictingRunId);
+  }
 }
 
 export function chatStreamResponse(run: Run<unknown>, uiStartIndex = 0) {

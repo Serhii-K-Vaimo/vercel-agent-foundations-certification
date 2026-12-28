@@ -7,6 +7,7 @@ import {
   getBackOfficeSupportTickets,
 } from "./api";
 import { callApi } from "./step-errors";
+import { shoppingTools } from "./tools";
 
 const DATE_RANGE_NOTE =
   "Data covers about the last 180 days. The default range is the last 30 days. All dates are UTC.";
@@ -160,7 +161,12 @@ async function getSalesAnalyticsStep(
   return { count, range: { from, to }, totals, currency, sales: result.data };
 }
 
+// Admin access is read-only, so returnOrder must stay out.
+const { searchProducts, getAllCategories } = shoppingTools;
+
 export const adminTools = {
+  searchProducts,
+  getAllCategories,
   getSupportTickets: tool({
     description: `List customer support tickets by creation date, with status, priority, category, assignee and related order or return. ${DATE_RANGE_NOTE} ${TRUNCATED_NOTE}`,
     inputSchema: supportTicketsInput,
