@@ -4,7 +4,10 @@ import { AgentToolStatus } from "@/components/agent-tool-status";
 import type { AdminAgentUIMessage } from "@/lib/admin-agent";
 
 type MessagePart = AdminAgentUIMessage["parts"][number];
-type ToolPart = Extract<MessagePart, { type: `tool-${string}` }>;
+type ToolPart = Exclude<
+  Extract<MessagePart, { type: `tool-${string}` }>,
+  { type: "tool-bash" }
+>;
 type FinishedPart = Extract<ToolPart, { state: "output-available" }>;
 
 const SUBJECTS: Record<ToolPart["type"], string> = {
